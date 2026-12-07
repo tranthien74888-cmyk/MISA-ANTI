@@ -1,4 +1,4 @@
-const CACHE_NAME = 'misa-anti-cache-v4';
+const CACHE_NAME = 'misa-anti-cache-v5';
 const urlsToCache = [
   './',
   './index.html',
@@ -50,6 +50,11 @@ self.addEventListener('fetch', event => {
   event.respondWith(
     fetch(event.request)
       .then(response => {
+        // Cập nhật cache bằng bản mới nhất khi tải mạng thành công
+        if (response && response.status === 200 && (response.type === 'basic' || response.type === 'cors')) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy)).catch(() => { });
+        }
         return response;
       })
       .catch(async () => {
