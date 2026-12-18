@@ -933,7 +933,7 @@
         <div class="flex items-center space-x-3">
           <div
             class="w-8 h-8 bg-dark-input rounded-full flex items-center justify-center cursor-pointer hover:bg-gray-700 transition"
-            onclick="showToast('Tìm kiếm giao dịch đang phát triển...', 'success')">
+            onclick="toggleSearchBar()">
             <i class="fa-solid fa-magnifying-glass text-gray-400 text-sm"></i>
           </div>
           <div
@@ -944,12 +944,23 @@
         </div>
       </div>
 
+      <!-- Thanh tìm kiếm -->
+      <div id="search-bar" class="hidden mb-3">
+        <div class="flex items-center bg-dark-card rounded-xl px-3 py-2 border border-gray-700">
+          <i class="fa-solid fa-magnifying-glass text-gray-400 text-xs mr-2"></i>
+          <input type="text" id="search-input" placeholder="Tìm hạng mục, ghi chú..."
+            oninput="onHistorySearch(this.value)"
+            class="bg-transparent text-white text-sm w-full focus:outline-none">
+          <i class="fa-solid fa-xmark text-gray-400 text-xs ml-2 cursor-pointer" onclick="toggleSearchBar()"></i>
+        </div>
+      </div>
+
       <!-- Bộ lọc tháng -->
       <div class="flex items-center mb-4 space-x-2">
-        <div
+        <div id="btn-month-filter"
           class="flex items-center bg-dark-card rounded-xl px-4 py-2 text-accent-blue font-semibold text-sm cursor-pointer hover:bg-opacity-80 transition"
-          onclick="showToast('Bộ lọc thời gian đang phát triển...', 'success')">
-          Tháng này <i class="fa-solid fa-chevron-right ml-2 text-xs"></i>
+          onclick="openMonthFilter()">
+          Tất cả tháng ›
         </div>
       </div>
 
@@ -1034,6 +1045,16 @@
               </div>
               <i class="fa-solid fa-chevron-right text-gray-500"></i>
             </div>
+            <div class="flex justify-between items-center cursor-pointer hover:opacity-80 transition py-1"
+              onclick="openClosingModal()">
+              <div class="flex items-center">
+                <div class="w-8 h-8 bg-amber-600 rounded-lg flex items-center justify-center mr-3">
+                  <i class="fa-solid fa-lock text-white text-sm"></i>
+                </div>
+                <span class="font-medium">Quản lý chốt sổ tháng</span>
+              </div>
+              <i class="fa-solid fa-chevron-right text-gray-500"></i>
+            </div>
           </div>
         </div>
 
@@ -1103,6 +1124,45 @@
         <div id="theodoi-summary"></div>
       </div>
 
+    </div>
+  </div>
+
+  <!-- =============================== -->
+  <!-- MODAL: LỌC THÁNG LỊCH SỬ        -->
+  <!-- =============================== -->
+  <div id="month-filter-modal" class="fixed inset-0 z-[120] hidden items-end justify-center"
+    style="background: rgba(0,0,0,0.7); backdrop-filter: blur(4px);" onclick="closeMonthFilter()">
+    <div class="bg-dark-card w-full max-w-md rounded-t-3xl p-5 modal-slide-up max-h-[75vh] flex flex-col" onclick="event.stopPropagation()">
+      <div class="flex justify-between items-center mb-4">
+        <h3 class="text-base font-bold">Chọn tháng xem lịch sử</h3>
+        <button onclick="closeMonthFilter()"
+          class="w-8 h-8 bg-gray-700 rounded-full flex items-center justify-center text-gray-400 hover:text-white transition">
+          <i class="fa-solid fa-times text-sm"></i>
+        </button>
+      </div>
+      <div id="month-filter-list" class="space-y-1 overflow-y-auto flex-1 pb-4"></div>
+    </div>
+  </div>
+
+  <!-- =============================== -->
+  <!-- MODAL: QUẢN LÝ CHỐT SỔ THÁNG    -->
+  <!-- =============================== -->
+  <div id="closing-modal" class="fixed inset-0 z-[125] hidden items-end justify-center"
+    style="background: rgba(0,0,0,0.75); backdrop-filter: blur(4px);" onclick="closeClosingModal()">
+    <div class="bg-dark-card w-full max-w-md rounded-t-3xl p-5 modal-slide-up max-h-[85vh] flex flex-col" onclick="event.stopPropagation()">
+      <div class="flex justify-between items-center mb-2">
+        <div>
+          <h3 class="text-base font-bold">Quản lý chốt sổ tháng</h3>
+          <p class="text-xs text-gray-400 mt-0.5">Giữ 2 tháng gần nhất ở sổ chính; tháng đã chốt cũ hơn sẽ tự cắt sang Archive_YYYY.</p>
+        </div>
+        <button onclick="closeClosingModal()"
+          class="w-8 h-8 bg-gray-700 rounded-full flex items-center justify-center text-gray-400 hover:text-white transition flex-shrink-0 ml-2">
+          <i class="fa-solid fa-times text-sm"></i>
+        </button>
+      </div>
+      <div id="closing-months-list" class="space-y-2 overflow-y-auto flex-1 mt-3 pb-4">
+        <p class="text-center text-gray-400 text-sm py-6">Đang tải danh sách...</p>
+      </div>
     </div>
   </div>
 
@@ -2646,7 +2706,17 @@
       const chi = gd.filter(t => isExpenseType(t.loai)).reduce((s, t) => s + +t.sotien, 0);
       const soDu = tk ? +tk.soDu : 0;
 
-      // Tính số dư ban đầu (trước giao dịch đầu tiên)
+      // Cộng thêm dòng tiền các tháng đã lưu trữ (Archive) để số dư đầu kỳ chính xác 100%
+      let archivedThu = 0;
+      let archivedChi = 0;
+      (appData.monthlySummary || []).forEach(ms => {
+        if (ms.daLuuTru === 'YES' && ms.dongTienTaiKhoan && ms.dongTienTaiKhoan[tenTK]) {
+          archivedThu += Number(ms.dongTienTaiKhoan[tenTK].thu) || 0;
+          archivedChi += Number(ms.dongTienTaiKhoan[tenTK].chi) || 0;
+        }
+      });
+
+      // Tính số dư ban đầu (trước giao dịch đầu tiên trong sổ nóng)
       let currentRunningBalance = soDu - thu + chi;
 
       // Tính số dư luỹ kế cho từng giao dịch
@@ -2789,10 +2859,53 @@
       return '';
     }
 
+    // ── HELPERS CHỐT SỔ & ARCHIVE ──
+    window.archiveMonthCache = window.archiveMonthCache || {};
+    window.historyRenderLimit = 50;
+
+    function getMonthKeyFromDate(d) {
+      if (!d || isNaN(d.getTime())) return '';
+      return String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear();
+    }
+
+    function getMonthKeyFromTx(t) {
+      if (!t || !t.ngay) return '';
+      const d = typeof parseDateInternal === 'function' ? parseDateInternal(t.ngay) : parseDateStr(t.ngay);
+      return (d && !isNaN(d.getTime())) ? getMonthKeyFromDate(d) : '';
+    }
+
+    function isMonthLockedLocal(monthKey) {
+      if (!monthKey || !appData || !appData.monthlySummary) return false;
+      const ms = appData.monthlySummary.find(x => x.thang === monthKey);
+      return !!(ms && ms.trangThai === 'LOCKED');
+    }
+
+    function findTxAnySource(id) {
+      let t = (appData && appData.giaoDich || []).find(x => String(x.id) === String(id));
+      if (t) return t;
+      const keys = Object.keys(window.archiveMonthCache || {});
+      for (let i = 0; i < keys.length; i++) {
+        t = (window.archiveMonthCache[keys[i]] || []).find(x => String(x.id) === String(id));
+        if (t) return t;
+      }
+      return null;
+    }
+
     // ── LỊCH SỬ ──
     function getFilteredHistory() {
       if (!appData) return [];
-      let gd = [...(appData.giaoDich || [])].reverse();
+      let sourceList = appData.giaoDich || [];
+      if (historyMonth && window.archiveMonthCache && window.archiveMonthCache[historyMonth]) {
+        // Gộp nếu tháng đó vừa có trong archive vừa có trong hot (tránh trùng ID)
+        const seen = new Set();
+        const combined = [];
+        [...sourceList, ...window.archiveMonthCache[historyMonth]].forEach(t => {
+          const id = String(t.id);
+          if (!seen.has(id)) { seen.add(id); combined.push(t); }
+        });
+        sourceList = combined;
+      }
+      let gd = [...sourceList].reverse();
 
       gd.sort((a, b) => {
         const da = typeof parseDateInternal === 'function' ? parseDateInternal(a.ngay) : new Date(a.ngay);
@@ -2808,20 +2921,24 @@
         return 0;
       });
 
-      // Lọc theo tăi khoản
+      // Lọc theo tài khoản
       if (historyFilter && historyFilter.name) {
         gd = gd.filter(t => t.tk === historyFilter.name);
       }
-      // Lọc theo tháng
+      // Lọc theo tháng (hỗ trợ cả dd-MM-yyyy và dd/MM/yyyy)
       if (historyMonth) {
         gd = gd.filter(t => {
           if (!t.ngay) return false;
-          const parts = t.ngay.split('/');
-          if (parts.length >= 3) return parts[1] + '/' + parts[2] === historyMonth;
+          const parts = String(t.ngay).split(/[-\/]/);
+          if (parts.length >= 3) {
+            const m = parts[0].length === 4 ? parts[1] : parts[1];
+            const y = parts[0].length === 4 ? parts[0] : parts[2];
+            return String(m).padStart(2, '0') + '/' + y === historyMonth;
+          }
           return false;
         });
       }
-      // Lọc theo từ khă³a tìm kiếm
+      // Lọc theo từ khóa tìm kiếm
       if (historySearch) {
         const q = historySearch.toLowerCase();
         gd = gd.filter(t => (t.hm || '').toLowerCase().includes(q) || (t.ghiChu || '').toLowerCase().includes(q));
@@ -2829,12 +2946,21 @@
       return gd;
     }
 
+    function loadMoreHistory() {
+      window.historyRenderLimit = (window.historyRenderLimit || 50) + 50;
+      renderHistory();
+    }
+
     function renderHistory() {
       if (!appData) return;
       const el = document.getElementById('history-list');
       if (!el) return;
-      const gd = getFilteredHistory();
-      if (!gd.length) { el.innerHTML = '<p class="text-gray-500 text-sm text-center py-8">Chưa có giao dịch nă o.</p>'; return; }
+      const gdAll = getFilteredHistory();
+      if (!gdAll.length) { el.innerHTML = '<p class="text-gray-500 text-sm text-center py-8">Chưa có giao dịch nào.</p>'; return; }
+
+      const limit = window.historyRenderLimit || 50;
+      const gd = gdAll.slice(0, limit);
+      const hasMore = gdAll.length > limit;
 
       const groups = {};
       gd.forEach(t => {
@@ -2843,7 +2969,7 @@
         groups[key].items.push(t);
       });
 
-      el.innerHTML = Object.values(groups).map(g => {
+      let html = Object.values(groups).map(g => {
         let dayThu = 0; let dayChi = 0;
         g.items.forEach(t => {
           if (t.hm === 'Chuyển khoản' || t.hm === 'Nhận tiền' || t.hm === 'Tất toán STK') return;
@@ -2901,25 +3027,31 @@
         </div>`).join('')}
     </div>`;
       }).join('');
+
+      if (hasMore) {
+        html += `<button onclick="loadMoreHistory()" class="w-full py-3 rounded-2xl bg-dark-card text-accent-blue font-semibold text-sm hover:bg-opacity-80 transition">Xem thêm (${gdAll.length - limit} giao dịch cũ hơn)</button>`;
+      }
+      el.innerHTML = html;
     }
 
     // Tìm kiếm lịch sử
     function onHistorySearch(val) {
       historySearch = val || '';
+      window.historyRenderLimit = 50;
       renderHistory();
     }
 
-    // Bộ lọc tháng
+    // Bộ lọc tháng (gồm cả tháng nóng và tháng đã lưu trữ Archive)
     function openMonthFilter() {
       if (!appData) return;
-      // Thu thập các tháng có giao dịch
       const months = {};
       (appData.giaoDich || []).forEach(t => {
-        if (!t.ngay) return;
-        const parts = t.ngay.split('/');
-        if (parts.length >= 3) {
-          const key = parts[1] + '/' + parts[2];
-          months[key] = true;
+        const k = getMonthKeyFromTx(t);
+        if (k) months[k] = { archived: false };
+      });
+      (appData.monthlySummary || []).forEach(ms => {
+        if (ms.thang) {
+          months[ms.thang] = { archived: ms.daLuuTru === 'YES', locked: ms.trangThai === 'LOCKED' };
         }
       });
       const monthList = Object.keys(months).sort((a, b) => {
@@ -2927,16 +3059,20 @@
         return (yb * 12 + +mb) - (ya * 12 + +ma);
       });
       const el = document.getElementById('month-filter-list');
-      if (!el) { showToast('Bộ lọc tháng chưa sẵn să ng', 'error'); return; }
+      if (!el) { showToast('Bộ lọc tháng chưa sẵn sàng', 'error'); return; }
       el.innerHTML = `
     <div onclick="setHistoryMonth(null)" class="flex items-center justify-between px-4 py-3 rounded-xl cursor-pointer hover:bg-white hover:bg-opacity-5 transition ${!historyMonth ? 'bg-accent-blue bg-opacity-20' : ''}">  
-      <span class="font-medium">Tất cả</span>
+      <span class="font-medium">Tất cả (2 tháng gần nhất)</span>
       ${!historyMonth ? '<i class="fa-solid fa-check text-accent-blue"></i>' : ''}
     </div>
-    ${monthList.map(m => `<div onclick="setHistoryMonth('${m}')" class="flex items-center justify-between px-4 py-3 rounded-xl cursor-pointer hover:bg-white hover:bg-opacity-5 transition ${historyMonth === m ? 'bg-accent-blue bg-opacity-20' : ''}">
-      <span class="font-medium">Tháng ${m}</span>
-      ${historyMonth === m ? '<i class="fa-solid fa-check text-accent-blue"></i>' : ''}
-    </div>`).join('')}`;
+    ${monthList.map(m => {
+      const info = months[m] || {};
+      const badge = info.archived ? '<span class="text-[10px] bg-gray-700 text-gray-300 px-2 py-0.5 rounded-full ml-2">Lưu trữ</span>' : (info.locked ? '<span class="text-[10px] bg-amber-600/30 text-amber-400 px-2 py-0.5 rounded-full ml-2">Đã chốt</span>' : '');
+      return `<div onclick="setHistoryMonth('${m}')" class="flex items-center justify-between px-4 py-3 rounded-xl cursor-pointer hover:bg-white hover:bg-opacity-5 transition ${historyMonth === m ? 'bg-accent-blue bg-opacity-20' : ''}">
+        <span class="font-medium flex items-center">Tháng ${m}${badge}</span>
+        ${historyMonth === m ? '<i class="fa-solid fa-check text-accent-blue"></i>' : ''}
+      </div>`;
+    }).join('')}`;
       const modal = document.getElementById('month-filter-modal');
       if (modal) { modal.classList.remove('hidden'); modal.classList.add('flex'); }
     }
@@ -2946,9 +3082,38 @@
     }
     function setHistoryMonth(m) {
       historyMonth = m;
+      window.historyRenderLimit = 50;
       const btn = document.getElementById('btn-month-filter');
-      if (btn) btn.textContent = m ? `Tháng ${m} ›` : 'Tháng nă y ›';
+      if (btn) btn.textContent = m ? `Tháng ${m} ›` : 'Tất cả tháng ›';
       closeMonthFilter();
+
+      // Nếu chọn tháng đã lưu trữ Archive và chưa có trong cache -> tải on-demand
+      if (m && appData && appData.monthlySummary) {
+        const ms = appData.monthlySummary.find(x => x.thang === m);
+        if (ms && ms.daLuuTru === 'YES' && !window.archiveMonthCache[m]) {
+          if (typeof google !== 'undefined' && google.script && google.script.run) {
+            const listEl = document.getElementById('history-list');
+            if (listEl) listEl.innerHTML = '<p class="text-center text-accent-blue text-sm py-8"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải dữ liệu lưu trữ tháng ' + m + '...</p>';
+            google.script.run
+              .withSuccessHandler(res => {
+                const txs = (res && res.transactions) ? res.transactions : [];
+                txs.forEach(t => {
+                  const c = getCategoryInfo(t.hm, t.loai);
+                  t.icon = c.icon;
+                  t.color = c.color;
+                });
+                window.archiveMonthCache[m] = txs;
+                renderHistory();
+              })
+              .withFailureHandler(e => {
+                showToast('Lỗi tải dữ liệu lưu trữ: ' + e.message, 'error');
+                renderHistory();
+              })
+              .getArchiveMonthTransactions(m);
+            return;
+          }
+        }
+      }
       renderHistory();
     }
 
@@ -3352,15 +3517,6 @@
       if (amount <= 0) { showToast('Vui lòng nhập số tiền!', 'error'); return; }
       if (!currentCategory) { showToast('Vui lòng chọn hạng mục!', 'error'); return; }
 
-      isSavingTransaction = true;
-      const btnSave = document.querySelector('button[onclick="saveTransaction()"]');
-      let originalBtnHtml = '';
-      if (btnSave) {
-        originalBtnHtml = btnSave.innerHTML;
-        btnSave.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang lưu...';
-        btnSave.classList.add('opacity-70', 'pointer-events-none');
-      }
-
       // Lấy ngày do user chọn (nếu có), mặc định là hôm nay
       const now = new Date();
       const dateInput = document.getElementById('transaction-date-input')?.value;
@@ -3373,6 +3529,21 @@
             now.setFullYear(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
           }
         }
+      }
+
+      const txMonthKey = getMonthKeyFromDate(now);
+      if (isMonthLockedLocal(txMonthKey)) {
+        showToast('Tháng ' + txMonthKey + ' đã chốt sổ (đóng băng)! Vào Khác > Quản lý chốt sổ tháng để Mở khóa nếu cần.', 'error');
+        return;
+      }
+
+      isSavingTransaction = true;
+      const btnSave = document.querySelector('button[onclick="saveTransaction()"]');
+      let originalBtnHtml = '';
+      if (btnSave) {
+        originalBtnHtml = btnSave.innerHTML;
+        btnSave.innerHTML = '<i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang lưu...';
+        btnSave.classList.add('opacity-70', 'pointer-events-none');
       }
 
       const catInfo = (CATS[type] || []).find(c => c.name === currentCategory) || {};
@@ -4110,6 +4281,14 @@
       const gd = appData.giaoDich || [];
 
       const monthlyRaw = {};
+      // 1. Nạp trước dữ liệu đóng băng từ Monthly_Summary (đặc biệt cho các tháng đã lưu trữ Archive)
+      (appData.monthlySummary || []).forEach(ms => {
+        if (ms.thang && ms.daLuuTru === 'YES') {
+          monthlyRaw[ms.thang] = { thu: Number(ms.tongThu) || 0, chi: Number(ms.tongChi) || 0 };
+        }
+      });
+
+      // 2. Cộng dữ liệu nóng từ Transactions (nếu tháng chưa lưu trữ)
       gd.forEach(t => {
         if (!t.ngay) return;
         let mKey = '';
@@ -5320,7 +5499,7 @@
     }
 
     function openEditTransaction(id, tk) {
-      const t = (appData.giaoDich || []).find(x => String(x.id) === String(id));
+      const t = findTxAnySource(id);
       if (!t) return;
 
       document.getElementById('edit-tx-id').value = id;
@@ -5461,13 +5640,6 @@
       if (!toAcc || toAcc === 'Chọn tài khoản') { showToast('Vui lòng chọn tài khoản đích', 'error'); return; }
       if (!amount || amount <= 0) { showToast('Vui lòng nhập số tiền hợp lệ', 'error'); return; }
 
-      if (appData && appData.taiKhoan) {
-        const fTk = appData.taiKhoan.find(a => a.ten === fromAcc);
-        const tTk = appData.taiKhoan.find(a => a.ten === toAcc);
-        if (fTk) fTk.soDu = Number(fTk.soDu) - amount;
-        if (tTk) tTk.soDu = Number(tTk.soDu) + amount;
-      }
-
       const dateInput = document.getElementById('transfer-date-input').value;
       let targetDateStr = '';
       if (dateInput) {
@@ -5480,6 +5652,20 @@
       } else {
         const now = new Date();
         targetDateStr = now.getDate().toString().padStart(2, '0') + '-' + (now.getMonth() + 1).toString().padStart(2, '0') + '-' + now.getFullYear();
+      }
+
+      const tfDateObj = parseDateInternal ? parseDateInternal(targetDateStr) : parseDateStr(targetDateStr);
+      const tfMonthKey = getMonthKeyFromDate(tfDateObj);
+      if (isMonthLockedLocal(tfMonthKey)) {
+        showToast('Tháng ' + tfMonthKey + ' đã chốt sổ (đóng băng)! Vào Khác > Quản lý chốt sổ tháng để Mở khóa nếu cần.', 'error');
+        return;
+      }
+
+      if (appData && appData.taiKhoan) {
+        const fTk = appData.taiKhoan.find(a => a.ten === fromAcc);
+        const tTk = appData.taiKhoan.find(a => a.ten === toAcc);
+        if (fTk) fTk.soDu = Number(fTk.soDu) - amount;
+        if (tTk) tTk.soDu = Number(tTk.soDu) + amount;
       }
 
       // Optimistic update: Thêm luôn 2 giao dịch vào lịch sử để hiển thị tức thì
@@ -5623,7 +5809,16 @@
         google.script.run
           .withSuccessHandler(function (d) {
             window._lastSaveTxTime = Date.now(); // Khóa reload ngầm 30s
-            if (d) appData = typeof d === 'string' ? JSON.parse(d) : d;
+            if (d) {
+              const parsed = typeof d === 'string' ? JSON.parse(d) : d;
+              if (parsed.ok && parsed.taiKhoan) {
+                appData.taiKhoan = parsed.taiKhoan;
+                if (parsed.monthlySummary) appData.monthlySummary = parsed.monthlySummary;
+                try { localStorage.setItem('misa_app_data_cache', JSON.stringify(appData)); } catch (e) {}
+              } else {
+                appData = parsed;
+              }
+            }
             showToast('Cập nhật tài khoản thành công!', 'success');
             renderStats(); renderChart(); renderHanMuc(); renderAccounts(); renderHistory(); renderAccountModal();
           })
@@ -5731,7 +5926,7 @@
         window.lastTxSourceView = curVis.id;
         previousView = curVis.id;
       }
-      const t = (appData.giaoDich || []).find(x => String(x.id) === String(id));
+      const t = findTxAnySource(id);
       if (!t) return;
 
       document.getElementById('edit-tx-id-v2').value = id;
@@ -5827,9 +6022,15 @@
     };
 
     window.deleteTransactionPromptV2 = function () {
+      const id = document.getElementById('edit-tx-id-v2').value;
+      const oldTk = document.getElementById('edit-tx-oldtk-v2').value;
+      const txTarget = findTxAnySource(id);
+      const txMonthKey = getMonthKeyFromTx(txTarget);
+      if (isMonthLockedLocal(txMonthKey)) {
+        showToast('Tháng ' + txMonthKey + ' đã chốt sổ (đóng băng)! Vào Khác > Quản lý chốt sổ tháng để Mở khóa nếu cần xóa.', 'error');
+        return;
+      }
       if (confirm('Bạn có chắc chắn muốn xóa giao dịch này không?')) {
-        const id = document.getElementById('edit-tx-id-v2').value;
-        const oldTk = document.getElementById('edit-tx-oldtk-v2').value;
         // Lưu lại view đích TRƯỚC khi navigate (để dùng trong callback)
         const targetView = (typeof window.lastTxSourceView !== 'undefined' && window.lastTxSourceView && window.lastTxSourceView !== 'view-edit-transaction-v2')
           ? window.lastTxSourceView
@@ -5838,15 +6039,17 @@
 
         // Optimistic update & Hoàn tiền lại số dư
         if (appData && appData.giaoDich) {
-          const txToDelete = appData.giaoDich.find(t => String(t.id) === String(id));
-          if (txToDelete && appData.taiKhoan) {
-            const acc = appData.taiKhoan.find(a => a.ten === txToDelete.tk);
+          if (txTarget && appData.taiKhoan) {
+            const acc = appData.taiKhoan.find(a => a.ten === txTarget.tk);
             if (acc) {
-              if (isExpenseType(txToDelete.loai)) acc.soDu += Number(txToDelete.sotien);
-              else acc.soDu -= Number(txToDelete.sotien);
+              if (isExpenseType(txTarget.loai)) acc.soDu += Number(txTarget.sotien);
+              else acc.soDu -= Number(txTarget.sotien);
             }
           }
           appData.giaoDich = appData.giaoDich.filter(t => String(t.id) !== String(id));
+        }
+        if (txMonthKey && window.archiveMonthCache && window.archiveMonthCache[txMonthKey]) {
+          window.archiveMonthCache[txMonthKey] = window.archiveMonthCache[txMonthKey].filter(t => String(t.id) !== String(id));
         }
 
         // Render từng phần (KHÔNG gọi renderAll vì nó sẽ navigate lại theo localStorage)
@@ -5871,7 +6074,16 @@
         if (typeof google !== 'undefined' && google.script) {
           google.script.run.withSuccessHandler(function (d) {
             window._lastSaveTxTime = Date.now(); // Khóa reload ngầm chờ quá trình đồng bộ hoàn tất (30s)
-            if (d) appData = typeof d === 'string' ? JSON.parse(d) : d;
+            if (d) {
+              const parsed = typeof d === 'string' ? JSON.parse(d) : d;
+              if (parsed.ok && parsed.taiKhoan) {
+                appData.taiKhoan = parsed.taiKhoan;
+                if (parsed.monthlySummary) appData.monthlySummary = parsed.monthlySummary;
+                try { localStorage.setItem('misa_app_data_cache', JSON.stringify(appData)); } catch (e) {}
+              } else {
+                appData = parsed;
+              }
+            }
             showToast('Đã xóa giao dịch', 'success');
             // Render từng phần và giữ nguyên view hiện tại (targetView)
             renderStats(); renderChart(); renderHanMuc(); renderAccounts(); renderHistory(); renderAccountModal();
@@ -5944,7 +6156,6 @@
       if (!amount || amount <= 0) { showToast('Vui lòng nhập số tiền', 'error'); return; }
       if (hm === 'Chọn hạng mục') { showToast('Vui lòng chọn hạng mục', 'error'); return; }
 
-      // showLoading(); // Tắt loading để chuyển cảnh mượt
       const catInfo = (type === 'Chi' ? CATS.Chi : CATS.Thu).find(c => c.name === hm) || { icon: 'fa-circle', color: 'bg-gray-500' };
 
       let editDate = new Date();
@@ -5959,6 +6170,18 @@
         }
       }
 
+      const txToEdit = findTxAnySource(id);
+      const oldMonthKey = getMonthKeyFromTx(txToEdit);
+      const newMonthKey = getMonthKeyFromDate(editDate);
+      if (isMonthLockedLocal(oldMonthKey)) {
+        showToast('Tháng ' + oldMonthKey + ' đã chốt sổ (đóng băng)! Vào Khác > Quản lý chốt sổ tháng để Mở khóa nếu cần sửa.', 'error');
+        return;
+      }
+      if (isMonthLockedLocal(newMonthKey)) {
+        showToast('Tháng ' + newMonthKey + ' đã chốt sổ (đóng băng)! Không thể chuyển giao dịch vào tháng đã khóa.', 'error');
+        return;
+      }
+
       const upObj = {
         loai: type, type: type,
         hm: hm, category: hm,
@@ -5971,8 +6194,7 @@
       };
 
       // Optimistic UI Cập nhật giao dịch
-      if (appData && appData.giaoDich && appData.taiKhoan) {
-        const txToEdit = appData.giaoDich.find(t => String(t.id) === String(id));
+      if (appData && appData.taiKhoan) {
         if (txToEdit) {
           const oldAcc = appData.taiKhoan.find(a => a.ten === oldTk);
           if (oldAcc) {
@@ -6018,7 +6240,16 @@
       if (typeof google !== 'undefined' && google.script) {
         google.script.run.withSuccessHandler(function (d) {
           window._lastSaveTxTime = Date.now(); // Khóa reload ngầm 30s
-          if (d) appData = typeof d === 'string' ? JSON.parse(d) : d;
+          if (d) {
+            const parsed = typeof d === 'string' ? JSON.parse(d) : d;
+            if (parsed.ok && parsed.taiKhoan) {
+              appData.taiKhoan = parsed.taiKhoan;
+              if (parsed.monthlySummary) appData.monthlySummary = parsed.monthlySummary;
+              try { localStorage.setItem('misa_app_data_cache', JSON.stringify(appData)); } catch (e) {}
+            } else {
+              appData = parsed;
+            }
+          }
           showToast('Đã lưu cập nhật!', 'success');
           renderStats(); renderChart(); renderHanMuc(); renderAccounts(); renderHistory(); renderAccountModal();
           if (targetView === 'view-account-detail' && tk) {
@@ -6086,6 +6317,13 @@
         if (td.getMonth() + 1 === m && td.getFullYear() === y) currentMonthTotal += +t.sotien;
         if (td.getMonth() + 1 === pm && td.getFullYear() === py && td.getDate() <= cutoffDay) prevMonthTotal += +t.sotien;
       });
+
+      // Nếu tháng trước đã lưu trữ Archive -> đọc từ Monthly_Summary
+      if (prevMonthTotal === 0 && appData.monthlySummary) {
+        const pmKey = String(pm).padStart(2, '0') + '/' + py;
+        const msPrev = appData.monthlySummary.find(x => x.thang === pmKey && x.daLuuTru === 'YES');
+        if (msPrev) prevMonthTotal = Number(msPrev.tongChi) || 0;
+      }
 
       const amtEl = document.getElementById('monthly-expense-amount');
       if (amtEl) amtEl.textContent = fmt(currentMonthTotal);
@@ -6206,8 +6444,17 @@
       if (!appData) return;
       theoDoiSelectedCat = catName;
 
-      // Tính tổng chi theo tháng cho hạng mục này
+      // Tính tổng chi theo tháng cho hạng mục này (gộp cả Monthly_Summary đã lưu trữ + sổ nóng)
       const monthlyData = {};
+      (appData.monthlySummary || []).forEach(ms => {
+        if (ms.daLuuTru === 'YES' && ms.chiTheoHangMuc && ms.chiTheoHangMuc[catName]) {
+          const p = ms.thang.split('/');
+          if (p.length === 2) {
+            const key = p[1] + '-' + p[0].padStart(2, '0');
+            monthlyData[key] = (monthlyData[key] || 0) + Number(ms.chiTheoHangMuc[catName]);
+          }
+        }
+      });
       (appData.giaoDich || []).forEach(t => {
         if (!isExpenseType(t.loai)) return;
         if (t.hm !== catName) return;
@@ -6343,6 +6590,127 @@
             </div>
           </div>`;
       }
+    }
+
+    // ── QUẢN LÝ CHỐT SỔ THÁNG ──
+    function openClosingModal() {
+      const m = document.getElementById('closing-modal');
+      const listEl = document.getElementById('closing-months-list');
+      if (!m || !listEl) return;
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      listEl.innerHTML = '<p class="text-center text-accent-blue text-sm py-6"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải danh sách các tháng...</p>';
+
+      if (typeof google !== 'undefined' && google.script && google.script.run) {
+        google.script.run
+          .withSuccessHandler(list => renderClosingList(list || []))
+          .withFailureHandler(e => {
+            listEl.innerHTML = '<p class="text-center text-expense-red text-sm py-6">Lỗi tải dữ liệu: ' + e.message + '</p>';
+          })
+          .getClosingOverview();
+      } else {
+        listEl.innerHTML = '<p class="text-center text-gray-400 text-sm py-6">Chế độ Demo không hỗ trợ chốt sổ.</p>';
+      }
+    }
+
+    function closeClosingModal() {
+      const m = document.getElementById('closing-modal');
+      if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+    }
+
+    function renderClosingList(list) {
+      const listEl = document.getElementById('closing-months-list');
+      if (!listEl) return;
+      if (!list || !list.length) {
+        listEl.innerHTML = '<p class="text-center text-gray-500 text-sm py-6">Chưa có dữ liệu tháng nào.</p>';
+        return;
+      }
+      listEl.innerHTML = list.map(item => {
+        const isLocked = item.trangThai === 'LOCKED';
+        const isUnlocked = item.trangThai === 'UNLOCKED';
+        const isArchived = item.daLuuTru === 'YES';
+
+        let statusBadge = '<span class="text-[11px] px-2 py-0.5 rounded-full bg-gray-700 text-gray-300">Chưa chốt</span>';
+        if (isLocked) statusBadge = '<span class="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 font-semibold">Đã chốt • Đang khóa</span>';
+        else if (isUnlocked) statusBadge = '<span class="text-[11px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-400 font-semibold">Đang mở khóa</span>';
+
+        const archiveBadge = isArchived ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 ml-1">Archive</span>' : '';
+        const hotInfo = item.hotCount > 0 ? `<span class="text-xs text-gray-400">${item.hotCount} GD ở sổ chính</span>` : '<span class="text-xs text-gray-500">Đã cắt khỏi sổ chính</span>';
+        const summaryInfo = (isLocked || isUnlocked) ? `<p class="text-xs text-gray-400 mt-1">Thu: <span class="text-income-green">${fmt(item.tongThu)}</span> • Chi: <span class="text-expense-red">${fmt(item.tongChi)}</span></p>` : '';
+
+        const actionBtn = isLocked
+          ? `<button onclick="doUnlockMonth('${item.thang}')" class="px-3 py-1.5 rounded-xl bg-gray-700 hover:bg-gray-600 text-white text-xs font-semibold transition">Mở khóa</button>`
+          : `<button onclick="doCloseMonth('${item.thang}', ${item.isOldEnoughToArchive ? 'true' : 'false'})" class="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold transition">Chốt sổ</button>`;
+
+        return `
+          <div class="bg-dark-input rounded-2xl p-3.5 flex justify-between items-center border border-gray-700/40">
+            <div class="pr-2">
+              <div class="flex items-center flex-wrap gap-1">
+                <span class="font-bold text-sm text-white">Tháng ${item.thang}</span>
+                ${statusBadge}
+                ${archiveBadge}
+              </div>
+              <div class="mt-1">${hotInfo}</div>
+              ${summaryInfo}
+            </div>
+            <div class="flex-shrink-0">${actionBtn}</div>
+          </div>`;
+      }).join('');
+    }
+
+    function doCloseMonth(monthKey, willArchive) {
+      const msg = willArchive
+        ? `Chốt sổ Tháng ${monthKey}?\nHệ thống sẽ đóng băng số liệu và tự động cắt các tháng đã chốt cũ hơn 2 tháng gần nhất sang Archive_YYYY.`
+        : `Chốt sổ Tháng ${monthKey}?\nTháng này sẽ được đóng băng (khóa thêm/sửa/xóa) và giữ tại sổ chính (vùng đệm 2 tháng gần nhất).`;
+      if (!confirm(msg)) return;
+
+      showLoading();
+      google.script.run
+        .withSuccessHandler(res => {
+          hideLoading();
+          if (res && res.appData) {
+            appData = res.appData;
+            syncCategoriesFromAppData();
+            if (appData.giaoDich) {
+              appData.giaoDich.forEach(t => {
+                const c = getCategoryInfo(t.hm, t.loai);
+                t.icon = c.icon;
+                t.color = c.color;
+              });
+            }
+            window.archiveMonthCache = {};
+            try { localStorage.setItem('misa_app_data_cache', JSON.stringify(appData)); } catch (e) {}
+            renderStats(); renderChart(); renderHanMuc(); renderAccounts(); renderHistory(); renderAccountModal();
+          }
+          const archMsg = (res && res.archivedCount > 0) ? ` Đã cắt ${res.archivedCount} giao dịch cũ sang Archive.` : '';
+          showToast(`Đã chốt sổ Tháng ${monthKey}!${archMsg}`, 'success');
+          openClosingModal();
+        })
+        .withFailureHandler(e => {
+          hideLoading();
+          showToast('Lỗi chốt sổ: ' + e.message, 'error');
+        })
+        .closeMonth(monthKey);
+    }
+
+    function doUnlockMonth(monthKey) {
+      if (!confirm(`Mở khóa Tháng ${monthKey} để cho phép thêm/sửa/xóa giao dịch?\nSau khi sửa xong, anh/chị nhớ bấm "Chốt sổ" lại để khóa và cập nhật tổng hợp nhé.`)) return;
+      showLoading();
+      google.script.run
+        .withSuccessHandler(res => {
+          hideLoading();
+          if (res && res.monthlySummary && appData) {
+            appData.monthlySummary = res.monthlySummary;
+            try { localStorage.setItem('misa_app_data_cache', JSON.stringify(appData)); } catch (e) {}
+          }
+          showToast(`Đã mở khóa Tháng ${monthKey}`, 'success');
+          openClosingModal();
+        })
+        .withFailureHandler(e => {
+          hideLoading();
+          showToast('Lỗi mở khóa: ' + e.message, 'error');
+        })
+        .unlockMonth(monthKey);
     }
 
     // --- Theme System ---
