@@ -556,7 +556,7 @@
     };
 
     // Khai báo các hàm backend có sẵn để Adapter bắt được
-    const apiMethods = ['getAppData', 'addTransaction', 'editTransaction', 'updateTransaction', 'deleteTransaction', 'addAccount', 'editAccount', 'updateAccount', 'deleteAccount', 'saveCategory', 'deleteCategory', 'updateLimits', 'updateLimit', 'saveTransfer'];
+    const apiMethods = ['getAppData', 'addTransaction', 'editTransaction', 'updateTransaction', 'deleteTransaction', 'addAccount', 'editAccount', 'updateAccount', 'deleteAccount', 'saveCategory', 'deleteCategory', 'updateLimits', 'updateLimit', 'saveTransfer', 'closeMonth', 'unlockMonth', 'getArchiveMonthTransactions', 'getClosingOverview'];
     apiMethods.forEach(method => {
       window.google.script.run[method] = function (...args) {
         let runner = { _onSuccess: this._onSuccess, _onFailure: this._onFailure };
@@ -6593,23 +6593,69 @@
     }
 
     // ── QUẢN LÝ CHỐT SỔ THÁNG ──
+    function buildLocalClosingList() {
+      if (!appData) return [];
+      const summaryMap = {};
+      (appData.monthlySummary || []).forEach(s => { summaryMap[s.thang] = s; });
+      const hotCounts = {};
+      (appData.giaoDich || []).forEach(t => {
+        const k = getMonthKeyFromTx(t);
+        if (k) hotCounts[k] = (hotCounts[k] || 0) + 1;
+      });
+      const allKeys = new Set([...Object.keys(hotCounts), ...Object.keys(summaryMap)]);
+      const now = new Date();
+      const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const cutoff = prev.getFullYear() * 100 + (prev.getMonth() + 1);
+
+      return Array.from(allKeys).map(k => {
+        const p = k.split('/');
+        const sortOrder = (parseInt(p[1], 10) * 100) + parseInt(p[0], 10);
+        const s = summaryMap[k];
+        return {
+          thang: k,
+          sortOrder: sortOrder,
+          trangThai: s ? s.trangThai : 'OPEN',
+          daLuuTru: s ? s.daLuuTru : 'NO',
+          tongThu: s ? s.tongThu : 0,
+          tongChi: s ? s.tongChi : 0,
+          ngayChot: s ? s.ngayChot : '',
+          hotCount: hotCounts[k] || 0,
+          isOldEnoughToArchive: sortOrder < cutoff
+        };
+      }).sort((a, b) => b.sortOrder - a.sortOrder);
+    }
+
     function openClosingModal() {
       const m = document.getElementById('closing-modal');
       const listEl = document.getElementById('closing-months-list');
       if (!m || !listEl) return;
       m.classList.remove('hidden');
       m.classList.add('flex');
-      listEl.innerHTML = '<p class="text-center text-accent-blue text-sm py-6"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải danh sách các tháng...</p>';
 
-      if (typeof google !== 'undefined' && google.script && google.script.run) {
-        google.script.run
-          .withSuccessHandler(list => renderClosingList(list || []))
-          .withFailureHandler(e => {
-            listEl.innerHTML = '<p class="text-center text-expense-red text-sm py-6">Lỗi tải dữ liệu: ' + e.message + '</p>';
-          })
-          .getClosingOverview();
+      const localList = buildLocalClosingList();
+      if (localList.length > 0) {
+        renderClosingList(localList);
       } else {
-        listEl.innerHTML = '<p class="text-center text-gray-400 text-sm py-6">Chế độ Demo không hỗ trợ chốt sổ.</p>';
+        listEl.innerHTML = '<p class="text-center text-accent-blue text-sm py-6"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Đang tải danh sách các tháng...</p>';
+      }
+
+      if (typeof google !== 'undefined' && google.script && google.script.run && typeof google.script.run.getClosingOverview === 'function') {
+        try {
+          google.script.run
+            .withSuccessHandler(list => renderClosingList(list || []))
+            .withFailureHandler(e => {
+              if (!localList.length) {
+                listEl.innerHTML = '<p class="text-center text-expense-red text-sm py-6">Lỗi tải dữ liệu: ' + e.message + '</p>';
+              }
+            })
+            .getClosingOverview();
+        } catch (err) {
+          if (!localList.length) {
+            listEl.innerHTML = '<p class="text-center text-expense-red text-sm py-6">Lỗi kết nối: ' + err.message + '</p>';
+          }
+        }
+      } else if (!localList.length) {
+        listEl.innerHTML = '<p class="text-center text-gray-400 text-sm py-6">Chưa có dữ liệu tháng nào.</p>';
       }
     }
 
